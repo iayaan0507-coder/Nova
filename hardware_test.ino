@@ -27,10 +27,10 @@ Preferences prefs;
 const char *ITEMS[] = {"Snake", "Pong", "Car Dodge", "Reaction", "Alarm",
   "Stopwatch", "Timer", "Set Time", "Steps", "GPS Speed", "Trip", "Find Home",
   "World Clock", "Level", "Counter", "Dice", "Coin Toss", "Torch", "Disco",
-  "SOS Light", "Screen Flip", "3D Cube", "Music", "Space Flight", "High Scores", "GPS Info", "Compass", "Flappy 3D", "Controls", "Tilt Ball", "Speedometer", "Breathe"};
+  "SOS Light", "Screen Flip", "3D Cube", "Music", "Space Flight", "High Scores", "GPS Info", "Compass", "Flappy 3D", "Controls", "Tilt Ball", "Speedometer", "Breathe", "GPS Finder", "Calendar", "Focus 25", "Magic Ball", "Water"};
 enum { SNAKE, PONG, DODGE, REACT, ALARM, STOPW, TIMER, SETTIME, STEPS, SPEED,
-  TRIP, HOME, WORLD, LEVEL, COUNTER, DICE, COIN, TORCH, DISCO, SOS, FLIP, CUBE, MUSIC, SPACE, SCORES, GPSINFO, COMPASS, FLAPPY, CTRL, BALL, SPEEDO, BREATHE, COUNT };
-const int SHOW[] = {SPACE, DODGE, FLAPPY, SNAKE, BALL, SPEEDO, BREATHE, SCORES, MUSIC, GPSINFO,
+  TRIP, HOME, WORLD, LEVEL, COUNTER, DICE, COIN, TORCH, DISCO, SOS, FLIP, CUBE, MUSIC, SPACE, SCORES, GPSINFO, COMPASS, FLAPPY, CTRL, BALL, SPEEDO, BREATHE, GPSFIND, CALENDAR, FOCUS, MAGIC, WATER, COUNT };
+const int SHOW[] = {SPACE, DODGE, FLAPPY, SNAKE, BALL, SPEEDO, BREATHE, GPSFIND, CALENDAR, FOCUS, MAGIC, WATER, SCORES, MUSIC, GPSINFO,
                     COMPASS, CUBE, ALARM, STOPW, TIMER};
 const int SHOWN = sizeof(SHOW) / sizeof(SHOW[0]);
 const int CLOCK = -2, MENU = -1;
@@ -51,6 +51,10 @@ float baseTX, baseTY;
 int best[COUNT] = {0};
 float ballX, ballY, goalX, goalY, topSpeed = 0;
 unsigned long ballStart = 0;
+bool gpsOn = true;
+unsigned long gpsSince = 0, focusEnd = 0, drinkAt = 0;
+int monthShift = 0, answer = 0, glasses = 0, waterMin = 60;
+const char *ANSWERS[] = {"Yes!", "No", "Maybe", "Ask again", "For sure", "Not now"};
 String message;
 unsigned long messageAt = 0, findUntil = 0;
 int ledR = 0, ledG = 0, ledB = 0;
@@ -154,21 +158,49 @@ void stars(int t) {                    // flying through space
   }
 }
 
+// 3D blueberry: a shaded ball with turning lines, crown and leaf
+void berry(int x, int y, int rad, float turn) {
+  oled.drawCircle(x, y, rad);
+  for (int i = 0; i < 3; i++) {
+    int w = fabs(cos(turn + i * PI / 3)) * rad;
+    if (w > 1) oled.drawEllipse(x, y, w, rad);
+  }
+  oled.drawDisc(x - rad / 2, y - rad / 3, max(1, rad / 6));    // shine
+  for (int i = 0; i < 5; i++) {                                 // crown
+    float a = turn / 3 + i * 2 * PI / 5;
+    oled.drawLine(x, y - rad, x + cos(a) * rad / 2, y - rad + sin(a) * rad / 4);
+  }
+  oled.drawLine(x, y - rad, x + 3, y - rad - 4);
+  oled.drawEllipse(x + 9, y - rad - 3, 6, 2);                   // leaf
+}
+
 void startup() {
-  oled.setFont(u8g2_font_6x12_tr);
-  for (int i = 0; i < 100; i++) {
+  for (int i = 0; i < 110; i++) {
     oled.clearBuffer();
-    stars(i * 2);
-    cube(64, 30, 2 + min(i, 40) / 2.5, i / 9.0, i / 13.0);
-    if (i > 45) {
-      oled.setFont(u8g2_font_logisoso18_tr);
-      center("NOVA", 63);
+    if (i < 55) {                       // the flower opens
+      float open = i / 54.0;
+      for (int p = 0; p < 8; p++) {
+        float a = p * PI / 4 + open * 1.5;
+        int px = 64 + cos(a) * 20 * open, py = 30 + sin(a) * 18 * open;
+        oled.drawEllipse(px, py, 3 + 5 * open, 2 + 4 * open);
+      }
+      oled.drawDisc(64, 30, 3 + 6 * open);
+    } else {                            // the berry grows and spins
+      int rad = min(19, 8 + (i - 55) / 2);
+      stars(i);
+      oled.setDrawColor(0);
+      oled.drawDisc(64, 29, rad + 2);
+      oled.setDrawColor(1);
+      berry(64, 29, rad, i / 8.0);
+      oled.setFont(u8g2_font_7x13B_tr);
+      if (i > 70) center("Bloomberry OS", 62);
     }
     oled.sendBuffer();
-    wheel(i * 5, 150);
-    if (i % 12 == 0) tone(BUZZER, 400 + i * 12, 90);
-    delay(15);
+    wheel(170 + i % 60, 120);           // blue to purple glow
+    if (i % 14 == 0) tone(BUZZER, 500 + i * 10, 100);
+    delay(20);
   }
+  delay(700);
   rgbLedWrite(RGB_PIN, 0, 0, 0);
 }
 
@@ -201,9 +233,19 @@ void openApp(int a) {
   if (a == SETTIME) { valH = nowT().hour(); valM = nowT().minute(); }
 }
 
+void setGps(bool on) {
+  gpsOn = on;
+  gpsSince = millis();
+  if (!on) gps = TinyGPSPlus();       // forget old readings
+}
+
 void press() {
   if (app == CLOCK) app = MENU;
   else if (app == MENU) openApp(SHOW[sel]);
+  else if (app == GPSFIND) setGps(!gpsOn);
+  else if (app == FOCUS) focusEnd = focusEnd ? 0 : millis() + 25 * 60000UL;
+  else if (app == MAGIC) answer = random(6);
+  else if (app == WATER) { glasses++; drinkAt = millis(); }
   else if (app == MUSIC) note = note < 0 ? 0 : -1;
   else if (app == CUBE) openApp(CUBE);       // press = re-centre
   else if (app == FLAPPY && !over) birdV = -3.2;
@@ -252,6 +294,8 @@ void press() {
 void turned(int t) {
   if (app == CLOCK) app = MENU;
   else if (app == MENU) { sel = wrap(sel + t, SHOWN); slide = t > 0 ? 16 : -16; }
+  else if (app == CALENDAR) monthShift = constrain(monthShift + t, -12, 12);
+  else if (app == WATER) waterMin = constrain(waterMin + t * 5, 15, 120);
   else if (app == HOME) zoom = constrain(zoom + t, 0, 5);
   else if (app == MUSIC) { song = wrap(song + t, SONG_COUNT); note = -1; }
   else if (app == GPSINFO) step_ = wrap(step_ + t, 3);
@@ -672,6 +716,84 @@ void draw() {
     return;
   }
 
+  if (app == GPSFIND) {
+    char line[28];
+    center("GPS FINDER", 9);
+    if (!gpsOn) center("Press to turn ON", 36);
+    else {
+      oled.drawCircle(28, 36, 18);
+      oled.drawCircle(28, 36, 9);
+      float a = millis() / 300.0;             // radar sweep
+      oled.drawLine(28, 36, 28 + 18 * cos(a), 36 + 18 * sin(a));
+      snprintf(line, sizeof(line), "Sats %d", (int)gps.satellites.value());
+      oled.drawStr(54, 26, line);
+      snprintf(line, sizeof(line), "Time %lus", (millis() - gpsSince) / 1000);
+      oled.drawStr(54, 39, line);
+      oled.drawStr(54, 52, gps.location.isValid() ? "FOUND!" :
+                   gps.charsProcessed() < 10 ? "No data" : "Searching");
+      center("Press to turn OFF", 63);
+    }
+    oled.sendBuffer();
+    return;
+  }
+  if (app == CALENDAR) {
+    DateTime d = nowT();
+    int mo = d.month() - 1 + monthShift, yr = d.year();
+    if (mo < 0) { mo += 12; yr--; }
+    if (mo > 11) { mo -= 12; yr++; }
+    const char *names[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const int len_[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int days = len_[mo] + (mo == 1 && yr % 4 == 0);
+    char t[16];
+    snprintf(t, sizeof(t), "%s %d", names[mo], yr);
+    center(t, 9);
+    int col = DateTime(yr, mo + 1, 1).dayOfTheWeek(), row = 0;
+    oled.setFont(u8g2_font_5x7_tr);
+    for (int day = 1; day <= days; day++) {
+      snprintf(t, sizeof(t), "%2d", day);
+      int x = 2 + col * 18, y = 20 + row * 8;
+      oled.drawStr(x, y, t);
+      if (!monthShift && day == d.day()) oled.drawFrame(x - 2, y - 8, 15, 10);
+      if (++col == 7) { col = 0; row++; }
+    }
+    oled.sendBuffer();
+    return;
+  }
+  if (app == FOCUS) {
+    long left = focusEnd ? (long)(focusEnd - millis()) / 1000 : 1500;
+    char t[8];
+    snprintf(t, sizeof(t), "%02ld:%02ld", left / 60, left % 60);
+    center("FOCUS", 9);
+    oled.setFont(u8g2_font_logisoso24_tr);
+    center(t, 44);
+    oled.drawFrame(4, 52, 120, 8);
+    oled.drawBox(4, 52, (1500 - left) * 120 / 1500, 8);
+    oled.sendBuffer();
+    return;
+  }
+  if (app == MAGIC) {
+    center("Ask, then press", 9);
+    berry(64, 34, 15, millis() / 500.0);
+    center(ANSWERS[answer], 63);
+    oled.sendBuffer();
+    return;
+  }
+  if (app == WATER) {
+    char t[24];
+    snprintf(t, sizeof(t), "Glasses: %d", glasses);
+    center(t, 9);
+    oled.drawLine(50, 16, 54, 50);
+    oled.drawLine(78, 16, 74, 50);
+    oled.drawHLine(54, 50, 21);
+    int fill = min(glasses % 9, 8) * 4;
+    oled.drawBox(55, 50 - fill, 19, fill);
+    snprintf(t, sizeof(t), "Remind: %d min", waterMin);
+    center(t, 63);
+    oled.sendBuffer();
+    return;
+  }
+
   DateTime n = nowT();
   if (app == CLOCK) {
     const char *d[] = {"Sunday", "Monday", "Tuesday", "Wednesday",
@@ -786,6 +908,7 @@ void draw() {
     strcpy(small, "Connect by Bluetooth");
   }
   if (app == CLOCK) stars(millis() / 60);
+  if (!gpsOn && (app == GPSINFO || app == COMPASS)) strcpy(small, "GPS is OFF");
   if (ringing) strcpy(top, "RINGING! Press");
   oled.drawStr(0, 10, top);
   oled.drawStr(0, 62, small);
@@ -861,7 +984,7 @@ class OnLink : public BLEServerCallbacks {
 
 void startBluetooth() {
   inbox = xQueueCreate(8, 64);
-  BLEDevice::init("NOVA-Watch");
+  BLEDevice::init("Bloomberry");
   BLEServer *server = BLEDevice::createServer();
   server->setCallbacks(new OnLink());
   BLEService *service = server->createService(SERVICE_ID);
@@ -901,6 +1024,7 @@ void runCommand(String c) {
     note = 0;
   }
   else if (c == "stop") note = -1;
+  else if (c == "gps") { setGps(!gpsOn); openApp(GPSFIND); }
   else if (c.startsWith("timer:")) {
     openApp(TIMER);
     timerMin = constrain((int)c.substring(6).toInt(), 1, 99);
@@ -992,7 +1116,26 @@ void setup() {
 }
 
 void loop() {
-  while (Serial1.available()) gps.encode(Serial1.read());
+  while (Serial1.available()) {
+    char c = Serial1.read();
+    if (gpsOn) gps.encode(c);
+  }
+  static bool hadFix = false;
+  if (gps.location.isValid() && !hadFix) tone(BUZZER, 3500, 400);   // found!
+  hadFix = gps.location.isValid();
+
+  if (focusEnd && millis() >= focusEnd) {
+    focusEnd = 0;
+    message = "Focus done! Break";
+    messageAt = millis();
+    tone(BUZZER, 2500, 800);
+  }
+  if (millis() - drinkAt > waterMin * 60000UL) {
+    drinkAt = millis();
+    message = "Time to drink water";
+    messageAt = millis();
+    tone(BUZZER, 2000, 500);
+  }
   char text[64];
   while (xQueueReceive(inbox, text, 0)) runCommand(String(text));
 
