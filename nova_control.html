@@ -13,13 +13,15 @@ button{font-size:22px;font-weight:bold;margin:6px;padding:18px 22px;border:0;bor
 button:active{transform:translateY(4px);box-shadow:none}
 #apps button:nth-child(4n+1){background:#e91e63}#apps button:nth-child(4n+2){background:#6a3df0}
 #apps button:nth-child(4n+3){background:#009688}
-input{font-size:22px;padding:10px;border:0;border-radius:12px;margin:6px;max-width:90%}
+select,input{font-size:22px;padding:10px;border:0;border-radius:12px;margin:6px;max-width:90%}
 #info{font-size:20px;white-space:pre-line}
 </style></head><body>
 <h1>NOVA</h1>
 <div class="card"><button onclick="connect()">&#128279; Connect watch</button><div id="info">Not connected</div></div>
 <div class="card"><button onclick="send('left')">&#9664;</button><button onclick="send('press')">PRESS</button><button onclick="send('right')">&#9654;</button><br><button onclick="send('back')">Menu</button></div>
 <div class="card" id="apps"><h2>Games and tools</h2></div>
+<div class="card"><h2>Jukebox</h2><select id="songs"></select><br><button onclick="send('song:'+songs.value)">&#9654; Play</button><button onclick="send('stop')">Stop</button></div>
+<div class="card"><h2>Quick timer</h2><button onclick="send('timer:1')">1 min</button><button onclick="send('timer:5')">5 min</button><button onclick="send('timer:10')">10 min</button><button onclick="send('timer:25')">25 min</button></div>
 <div class="card"><h2>Message</h2><input id="msg" maxlength="55" placeholder="Say something">
 <button onclick="send('msg:'+msg.value)">Send</button><br><button onclick="send('find')">&#128276; Find my watch</button></div>
 <div class="card"><h2>Light</h2><input type="color" id="col" value="#ff0088" oninput="colour=this.value"><button onclick="send('rgb:'+col.value.slice(1))">On</button><button onclick="send('rgboff')">Off</button></div>
@@ -29,8 +31,10 @@ const ID=n=>'7b1e000'+n+'-5c2a-4f6e-9a3d-1c2b3a4d5e6f';
 let cmd,stat,queue=Promise.resolve(),timer,colour;
 for(let i=0;i<14;i++){let b=document.createElement('div'),s=20+Math.random()*90;b.className='bubble';
 b.style.cssText=`width:${s}px;height:${s}px;left:${Math.random()*90}%;animation-duration:${8+Math.random()*12}s;animation-delay:-${Math.random()*12}s`;document.body.prepend(b)}
-[[23,'Space Flight'],[2,'Car Dodge'],[27,'Flappy 3D'],[0,'Snake'],[24,'High Scores'],[22,'Music'],[25,'GPS Info'],[26,'Compass'],[21,'3D Cube'],[4,'Alarm'],[5,'Stopwatch'],[6,'Timer']]
+[[23,'Space Flight'],[2,'Car Dodge'],[27,'Flappy 3D'],[0,'Snake'],[24,'High Scores'],[22,'Music'],[25,'GPS Info'],[26,'Compass'],[21,'3D Cube'],[29,'Tilt Ball'],[30,'Speedometer'],[31,'Breathe'],[4,'Alarm'],[5,'Stopwatch'],[6,'Timer']]
 .forEach(([id,name])=>{let b=document.createElement('button');b.textContent=name;b.onclick=()=>send('open:'+id);apps.appendChild(b)});
+['Happy Birthday','Jingle Bells','Fur Elise','Ode to Joy','Twinkle Twinkle',"Mary's Lamb",'Frere Jacques','London Bridge','Row Your Boat','Merry Christmas','Old MacDonald','Yankee Doodle','Silent Night','Amazing Grace','When the Saints']
+.forEach((n,i)=>songs.add(new Option((i+1)+'. '+n,i)));
 function run(job){queue=queue.then(job).catch(e=>info.textContent='Problem: '+e.message);return queue}
 function send(t){if(!cmd){info.textContent='Press Connect first';return}run(()=>cmd.writeValue(new TextEncoder().encode(t)))}
 function alarmSet(on){send('alarm:'+al.value+':'+on)}
